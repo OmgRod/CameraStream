@@ -1,0 +1,162 @@
+name: Build camera_stream
+
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: flutter build appbundle --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build web --release
+      - name: Zip web build
+        run: |
+          cd build
+          zip -r ../camera_stream-web.zip web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera_stream-web
+          path: camera_stream-web.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter config --enable-linux-desktop
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Zip linux runner
+        run: |
+          cd build/linux/x64/release/bundle
+          zip -r ../../../../../camera_stream-linux.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera_stream-linux
+          path: camera_stream-linux.zip
+
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Upload portable Release folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera_stream-windows-portable
+          path: build/windows/x64/runner/Release
+
+  # build-windows-nsis:
+  #   runs-on: windows-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: subosito/flutter-action@v2
+  #       with:
+  #         channel: stable
+  #     - run: flutter config --enable-windows-desktop
+  #     - run: flutter pub get
+  #     - run: flutter build windows --release
+  #     - name: Install NSIS
+  #       run: choco install nsis -y
+  #     - name: Build NSIS installer
+  #       shell: cmd
+  #       run: |
+  #         "C:\Program Files (x86)\NSIS\makensis.exe" installer\windows\camera_stream.nsi
+  #     - name: Upload NSIS installer
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: camera_stream-windows-nsis
+  #         path: camera_stream-setup-1.0.0.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Zip macOS app bundle (if present)
+        run: |
+          APP_DIR="build/macos/Build/Products/Release"
+          APP_FILES=$(find "$APP_DIR" -maxdepth 3 -name "*.app" -print || true)
+          if [ -z "$APP_FILES" ]; then
+            echo "No .app bundles found under $APP_DIR; skipping macOS artifact.";
+            exit 0;
+          fi
+          # Create zip with app bundles
+          zip -r camera_stream-macos.zip $APP_FILES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera_stream-macos
+          path: camera_stream-macos.zip
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+
+    - name: Get Flutter dependencies
+      run: flutter pub get
+
+    - name: Build iOS app unsigned
+      run: flutter build ios --no-codesign
+
+    - name: Create unsigned IPA manually
+      run: |
+        mkdir -p Payload
+        cp -r build/ios/iphoneos/Runner.app Payload/
+        zip -r build/ios/unsigned.ipa Payload
+        rm -rf Payload
+
+    - name: Upload iOS IPA artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ios-unsigned-ipa
+        path: build/ios/unsigned.ipa
